@@ -1,0 +1,26 @@
+diff --git a/subsys/net/ip/ipv6.c b/subsys/net/ip/ipv6.c
+index d360ff890..0b32615b5 100644
+--- a/subsys/net/ip/ipv6.c
++++ b/subsys/net/ip/ipv6.c
+@@ -375,11 +375,20 @@ static enum net_verdict ipv6_route_packet(struct net_pkt *pkt,
+ 			 * different than the original route, then add
+ 			 * route to original source.
+ 			 */
++			struct net_if *src_iface = net_pkt_orig_iface(pkt);
++
+ 			NET_DBG("Route pkt %p from %p to %p",
+ 				pkt, net_pkt_orig_iface(pkt),
+ 				net_pkt_iface(pkt));
+ 
+-			add_route(net_pkt_orig_iface(pkt), &src_ip, 128);
++			/* An on-link source is reachable through normal
++			 * neighbor discovery. A host route to it would use the
++			 * source itself as next hop, whose neighbor entry is
++			 * never resolved by ND, so replies would be dropped.
++			 */
++			if (!net_if_ipv6_addr_onlink(&src_iface, &src_ip)) {
++				add_route(net_pkt_orig_iface(pkt), &src_ip, 128);
++			}
+ 		}
+ 
+ 		/* Re-sending a packet received for another host is forwarding
