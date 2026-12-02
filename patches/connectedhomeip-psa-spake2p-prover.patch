@@ -1,0 +1,152 @@
+diff --git a/src/crypto/PSASpake2p.cpp b/src/crypto/PSASpake2p.cpp
+index 4fa8c2f81b..2a5cf5a7d2 100644
+--- a/src/crypto/PSASpake2p.cpp
++++ b/src/crypto/PSASpake2p.cpp
+@@ -23,9 +23,66 @@
+ 
+ #include <psa/crypto.h>
+ 
++#include <string.h>
++
+ namespace chip {
+ namespace Crypto {
+ 
++namespace {
++
++/*
++ * Reduce a big-endian integer (e.g. the 40-byte w0s / w1s PBKDF2 output halves)
++ * modulo the order n of the P-256 group, as described in RFC 9383 section 3.2.
++ *
++ * Some PSA drivers (e.g. nRF CRACEN) only accept the reduced, 32-byte-per-scalar
++ * w0 || w1 format for PSA_KEY_TYPE_SPAKE2P_KEY_PAIR import, which is the format
++ * defined by the PSA PAKE specification.
++ *
++ * Bitwise shift-and-subtract with a constant-time conditional subtraction.
++ */
++void ReduceModP256Order(const uint8_t * in, size_t inLen, uint8_t out[kP256_FE_Length])
++{
++    static const uint8_t kOrder[kP256_FE_Length] = { 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF,
++                                                     0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xBC, 0xE6, 0xFA, 0xAD, 0xA7, 0x17,
++                                                     0x9E, 0x84, 0xF3, 0xB9, 0xCA, 0xC2, 0xFC, 0x63, 0x25, 0x51 };
++    uint8_t r[kP256_FE_Length + 1] = {};
++    uint8_t t[kP256_FE_Length + 1];
++
++    for (size_t bitIndex = 0; bitIndex < inLen * 8; bitIndex++)
++    {
++        // r = 2r + bit (r < n before, so the result fits in 257 bits)
++        unsigned carry = (in[bitIndex / 8] >> (7 - bitIndex % 8)) & 1u;
++        for (size_t j = sizeof(r); j-- > 0;)
++        {
++            unsigned v = (static_cast<unsigned>(r[j]) << 1) | carry;
++            r[j]       = static_cast<uint8_t>(v);
++            carry      = v >> 8;
++        }
++
++        // t = r - n; keep t if there was no borrow (r >= n)
++        unsigned borrow = 0;
++        for (size_t j = sizeof(r); j-- > 0;)
++        {
++            unsigned nj = (j == 0) ? 0u : kOrder[j - 1];
++            unsigned v  = static_cast<unsigned>(r[j]) - nj - borrow;
++            t[j]        = static_cast<uint8_t>(v);
++            borrow      = (v >> 8) & 1u;
++        }
++
++        const uint8_t keepT = static_cast<uint8_t>(borrow - 1u); // 0xFF if no borrow, 0x00 otherwise
++        for (size_t j = 0; j < sizeof(r); j++)
++        {
++            r[j] = static_cast<uint8_t>((t[j] & keepT) | (r[j] & static_cast<uint8_t>(~keepT)));
++        }
++    }
++
++    memcpy(out, &r[1], kP256_FE_Length);
++    ClearSecretData(r, sizeof(r));
++    ClearSecretData(t, sizeof(t));
++}
++
++} // namespace
++
+ CHIP_ERROR PSASpake2p_P256_SHA256_HKDF_HMAC::Init(const uint8_t * context, size_t context_len)
+ {
+     Clear();
+@@ -115,6 +172,18 @@ CHIP_ERROR PSASpake2p_P256_SHA256_HKDF_HMAC::BeginProver(const uint8_t * my_iden
+ 
+     psa_status_t status = psa_import_key(&attributes, password, w0sin_len + w1sin_len, &mKey);
+ 
++    if (status == PSA_ERROR_NOT_SUPPORTED && w0sin_len > kP256_FE_Length && w1sin_len > kP256_FE_Length)
++    {
++        // The driver only takes reduced scalars (PSA format w0 || w1, 32 bytes each).
++        uint8_t reduced[kP256_FE_Length * 2];
++
++        ReduceModP256Order(w0sin, w0sin_len, &reduced[0]);
++        ReduceModP256Order(w1sin, w1sin_len, &reduced[kP256_FE_Length]);
++        status = psa_import_key(&attributes, reduced, sizeof(reduced), &mKey);
++        ClearSecretData(reduced, sizeof(reduced));
++    }
++    ClearSecretData(password, sizeof(password));
++
+     psa_reset_key_attributes(&attributes);
+     VerifyOrReturnError(status == PSA_SUCCESS, CHIP_ERROR_INTERNAL);
+ 
+@@ -161,10 +230,22 @@ CHIP_ERROR PSASpake2p_P256_SHA256_HKDF_HMAC::ComputeRoundTwo(const uint8_t * in,
+ 
+     psa_status_t status;
+ 
++    mPendingConfirmOut    = nullptr;
++    mPendingConfirmOutLen = nullptr;
++
+     if (mRole == PSA_PAKE_ROLE_CLIENT)
+     {
+         status = psa_pake_input(&mOperation, PSA_PAKE_STEP_KEY_SHARE, in, in_len);
+         VerifyOrReturnError(status == PSA_SUCCESS, CHIP_ERROR_INTERNAL);
++
++        // The PSA 1.2+ SPAKE2+ sequence for the prover is: output shareP, input
++        // shareV, input confirmV, output confirmP. Defer the confirmP output to
++        // KeyConfirm() (see PSASpake2p.h).
++        mPendingConfirmOut        = out;
++        mPendingConfirmOutLen     = out_len;
++        mPendingConfirmOutBufSize = *out_len;
++        *out_len                  = kSHA256_Hash_Length;
++        return CHIP_NO_ERROR;
+     }
+ 
+     status = psa_pake_output(&mOperation, PSA_PAKE_STEP_CONFIRM, out, *out_len, out_len);
+@@ -178,6 +259,18 @@ CHIP_ERROR PSASpake2p_P256_SHA256_HKDF_HMAC::KeyConfirm(const uint8_t * in, size
+     psa_status_t status = psa_pake_input(&mOperation, PSA_PAKE_STEP_CONFIRM, in, in_len);
+     VerifyOrReturnError(status == PSA_SUCCESS, CHIP_ERROR_INTERNAL);
+ 
++    if (mPendingConfirmOut != nullptr)
++    {
++        uint8_t * out    = mPendingConfirmOut;
++        size_t * out_len = mPendingConfirmOutLen;
++
++        mPendingConfirmOut    = nullptr;
++        mPendingConfirmOutLen = nullptr;
++
++        status = psa_pake_output(&mOperation, PSA_PAKE_STEP_CONFIRM, out, mPendingConfirmOutBufSize, out_len);
++        VerifyOrReturnError(status == PSA_SUCCESS, CHIP_ERROR_INTERNAL);
++    }
++
+     return CHIP_NO_ERROR;
+ }
+ 
+diff --git a/src/crypto/PSASpake2p.h b/src/crypto/PSASpake2p.h
+index 1637690370..0a48760e55 100644
+--- a/src/crypto/PSASpake2p.h
++++ b/src/crypto/PSASpake2p.h
+@@ -161,6 +161,15 @@ private:
+     psa_pake_role_t mRole;
+     uint8_t mContext[kSHA256_Hash_Length];
+     size_t mContextLen;
++
++    // Prover (client) only: PSA cores implementing the PSA 1.2+ SPAKE2+ sequence
++    // require the verifier's confirmation (cB) to be input before the prover's
++    // own confirmation (cA) is output. PASESession calls ComputeRoundTwo() (cA)
++    // before KeyConfirm() (cB) and uses cA only afterwards, so the cA output is
++    // deferred to KeyConfirm() into the buffer passed to ComputeRoundTwo().
++    uint8_t * mPendingConfirmOut     = nullptr;
++    size_t * mPendingConfirmOutLen   = nullptr;
++    size_t mPendingConfirmOutBufSize = 0;
+ };
+ 
+ } // namespace Crypto

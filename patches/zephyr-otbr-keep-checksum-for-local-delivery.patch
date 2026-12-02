@@ -1,0 +1,24 @@
+diff --git a/subsys/net/l2/openthread/openthread_border_router.c b/subsys/net/l2/openthread/openthread_border_router.c
+index 5865e0de5..61419391f 100644
+--- a/subsys/net/l2/openthread/openthread_border_router.c
++++ b/subsys/net/l2/openthread/openthread_border_router.c
+@@ -700,6 +700,19 @@ void openthread_border_router_remove_checksums_for_eth_offloading_ipv6(struct ne
+ 		return;
+ 	}
+ 
++	/* Packets addressed to this node are delivered locally, not sent on the
++	 * AIL: keep their checksums, otherwise the local RX checksum check drops
++	 * them (e.g. UDP/ICMPv6 replies to applications running on the BR).
++	 */
++	if (!net_ipv6_is_addr_mcast_raw(ipv6_hdr->dst)) {
++		struct net_in6_addr dst;
++
++		net_ipv6_addr_copy_raw(dst.s6_addr, ipv6_hdr->dst);
++		if (net_ipv6_is_my_addr(&dst)) {
++			return;
++		}
++	}
++
+ 	net_pkt_set_overwrite(pkt, true);
+ 
+ 	if (net_pkt_skip(pkt, sizeof(struct net_ipv6_hdr)) != 0) {

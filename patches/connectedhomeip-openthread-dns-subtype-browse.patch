@@ -1,0 +1,20 @@
+diff --git a/src/platform/OpenThread/GenericThreadStackManagerImpl_OpenThread.hpp b/src/platform/OpenThread/GenericThreadStackManagerImpl_OpenThread.hpp
+index 5986ca4bc5..1fa5700d5e 100644
+--- a/src/platform/OpenThread/GenericThreadStackManagerImpl_OpenThread.hpp
++++ b/src/platform/OpenThread/GenericThreadStackManagerImpl_OpenThread.hpp
+@@ -1538,6 +1538,15 @@ CHIP_ERROR GenericThreadStackManagerImpl_OpenThread<ImplClass>::FromOtDnsRespons
+     ReturnErrorOnFailure(ReadDomainNameComponent(serviceType, mdnsService.mType));
+     ReturnErrorOnFailure(ReadDomainNameComponent(serviceType, protocol));
+ 
++    // Subtype browse ("_S15._sub._matterc._udp.default.service.arpa."): skip the
++    // "<subtype>._sub" labels, otherwise the service type becomes "_S15" with
++    // protocol "_sub", and the follow-up SRV/TXT resolve queries a wrong name.
++    if (strncmp(protocol, "_sub", chip::Dnssd::kDnssdProtocolTextMaxSize) == 0)
++    {
++        ReturnErrorOnFailure(ReadDomainNameComponent(serviceType, mdnsService.mType));
++        ReturnErrorOnFailure(ReadDomainNameComponent(serviceType, protocol));
++    }
++
+     if (strncmp(protocol, "_udp", chip::Dnssd::kDnssdProtocolTextMaxSize) == 0)
+     {
+         mdnsService.mProtocol = chip::Dnssd::DnssdServiceProtocol::kDnssdProtocolUdp;
