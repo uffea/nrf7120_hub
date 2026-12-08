@@ -1,0 +1,22 @@
+#
+# Copyright (c) 2026 Nordic Semiconductor ASA
+#
+# SPDX-License-Identifier: LicenseRef-Nordic-5-Clause
+#
+
+mainmenu "nRF7120 Hub: OpenThread Border Router + Matter"
+
+config OTBR_WEB_SERVER
+	bool
+	help
+	  Not used by this application (kept for the shared BR sources).
+
+module = OTBR
+module-str = OpenThread Border Router
+source "subsys/logging/Kconfig.template.log_config"
+
+source "samples/net/common/Kconfig"
+
+source "$(ZEPHYR_CONNECTEDHOMEIP_MODULE_DIR)/config/nrfconnect/chip-module/Kconfig.features"
+source "$(ZEPHYR_CONNECTEDHOMEIP_MODULE_DIR)/config/nrfconnect/chip-module/Kconfig.defaults"
+source "Kconfig.zephyr"

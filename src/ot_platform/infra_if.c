@@ -31,6 +31,7 @@
 #if defined(CONFIG_OPENTHREAD_ZEPHYR_BORDER_ROUTER_NAT64_TRANSLATOR)
 #include <zephyr/net/net_pkt_filter.h>
 #include <openthread/nat64.h>
+#include <openthread.h>
 #endif /* CONFIG_OPENTHREAD_ZEPHYR_BORDER_ROUTER_NAT64_TRANSLATOR */
 
 static struct otInstance *ot_instance;
@@ -473,7 +474,15 @@ static bool infra_if_nat64_try_consume_packet(struct npf_test *test, struct net_
 	otMessage *message = NULL;
 	otMessageSettings settings;
 
-	openthread_mutex_lock();
+	/* Packet filters run with the net_pkt_filter spinlock held, so this must
+	 * not block: k_mutex_lock(K_FOREVER) on a contended OpenThread mutex
+	 * (e.g. held by the shell or the Matter thread) asserts "context switching
+	 * while holding lock" and halts the system. When the mutex is busy, leave
+	 * the packet to the IPv4 stack; a NAT64 reply lost this way is
+	 * retransmitted by its sender. */
+	if (openthread_mutex_try_lock() != 0) {
+		return false;
+	}
 
 	if (ot_instance == NULL ||
 	    otNat64GetTranslatorState(ot_instance) != OT_NAT64_STATE_ACTIVE) {

@@ -1,0 +1,19 @@
+diff --git a/modules/openthread/platform/border_agent.c b/modules/openthread/platform/border_agent.c
+index 4c39c4c9d..ae0b067b5 100644
+--- a/modules/openthread/platform/border_agent.c
++++ b/modules/openthread/platform/border_agent.c
+@@ -81,9 +81,13 @@ static void append_vendor_txt_data(uint8_t *txt_data, uint16_t *txt_data_len)
+ {
+ 	*txt_data_len = 0;
+ 	size_t i = 0;
++	/* otbr_vendor_name is "<vendor name>#0000", the template from which the mDNS host name
++	 * is derived (the "0000" is replaced by the extended address with auto naming). The
++	 * vendor name TXT entry is only the part before '#'.
++	 */
+ 	otDnsTxtEntry txt_entries[] = {
+ 				       {.mKey = "vn", .mValue = (uint8_t *)otbr_vendor_name,
+-					.mValueLength = strlen(otbr_vendor_name)},
++					.mValueLength = strcspn(otbr_vendor_name, "#")},
+ 				       {.mKey = "mn", .mValue = (uint8_t *)otbr_model_name,
+ 					.mValueLength = strlen(otbr_model_name)}};
+ 

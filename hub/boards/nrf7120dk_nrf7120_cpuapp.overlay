@@ -1,0 +1,54 @@
+/*
+ * Copyright (c) 2026 Nordic Semiconductor ASA
+ *
+ * SPDX-License-Identifier: LicenseRef-Nordic-5-Clause
+ */
+
+/* Matter add-on MRAM layout for nRF7120 (single image, factory data, 48 KB storage). */
+#include <nrf7120_cpuapp_partitions.dtsi>
+
+/* Wi-Fi ROM patch, same as the NCS Wi-Fi samples use on nRF7120. */
+#include <vendor/nordic/wifi/nrf7120_wifi_patch_0_1_0.dtsi>
+
+/ {
+	chosen {
+		zephyr,entropy = &psa_rng;
+		zephyr,flash-controller = &mram_controller;
+	};
+
+	psa_rng: psa-rng {
+		compatible = "zephyr,psa-crypto-rng";
+		status = "okay";
+	};
+};
+
+/* Wi-Fi is the Border Router backbone (infrastructure) link. */
+&wifi {
+	status = "okay";
+};
+
+/* On-chip 802.15.4 radio is the Thread link. */
+&ieee802154 {
+	status = "okay";
+};
+
+/*
+ * RAM layout. The board reserves the Wi-Fi IPC shared memory at 0x200C0000
+ * (20 KB) but the application SRAM region still spans it, so the linker and
+ * the libc malloc arena (which takes all RAM after the image) could use it.
+ * End the application SRAM at 0x200C0000, and give the RAM above the shared
+ * memory to the hub as a separate region (SRAM_HI, NOLOAD) for its device
+ * table and web buffers. RAM03 is only used by the FLPR core, which is not
+ * started.
+ */
+&cpuapp_sram_app {
+	reg = <0x60 (0xc0000 - 0x60)>;
+};
+
+/ {
+	sram_hi: memory@200c5000 {
+		compatible = "zephyr,memory-region", "mmio-sram";
+		reg = <0x200c5000 (0x200fdfe0 - 0x200c5000)>;
+		zephyr,memory-region = "SRAM_HI";
+	};
+};

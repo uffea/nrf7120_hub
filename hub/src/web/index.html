@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0033a0">
+<title>nRF7120 Hub</title>
+<style>
+/* Nordic Semiconductor palette: Blue Slate, Nordic Blue, Lake, Sky, Sun, Grass, Red, Middle Grey */
+:root{--slate:#0033a0;--blue:#00a9ce;--lake:#0077c8;--sky:#6ad1e3;--sun:#ffcd00;--grass:#d0df00;--red:#ee2f4e;--grey:#333f48;
+ --bg:#f2f5f7;--card:#fff;--fg:#333f48;--mut:#6b7780;--line:#d9e1e2;--ok:#7ab800;--hdr:linear-gradient(120deg,#0033a0 0%,#0077c8 70%,#00a9ce 100%)}
+@media(prefers-color-scheme:dark){:root{--bg:#0b1626;--card:#13233a;--fg:#e8eef2;--mut:#9aa8b4;--line:#24384f;--hdr:linear-gradient(120deg,#001e5e 0%,#004f8a 70%,#00799a 100%)}}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.45 "GT Eesti Pro Text","GT Eesti Pro Display",Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--fg)}
+header{background:var(--hdr);color:#fff}
+.bar{max-width:1140px;margin:0 auto;padding:22px 20px 18px;display:flex;flex-wrap:wrap;gap:14px 24px;align-items:flex-end;justify-content:space-between}
+.brand{font-size:12px;letter-spacing:.16em;text-transform:uppercase;opacity:.85}
+h1{margin:2px 0 0;font-size:28px;font-weight:700;letter-spacing:-.01em}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chip{font-size:12px;padding:3px 10px;border-radius:999px;background:rgba(255,255,255,.16);white-space:nowrap}
+.wrap{max-width:1140px;margin:0 auto;padding:22px 20px 32px}
+h2{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--mut);font-weight:700;margin:4px 0 12px}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fill,minmax(min(310px,100%),1fr));margin-bottom:28px}
+.card{min-width:0;background:var(--card);border-radius:4px;padding:16px 18px;box-shadow:0 1px 2px rgba(0,30,70,.08),0 4px 14px rgba(0,30,70,.05);border-top:4px solid var(--line)}
+.card.online{border-top-color:var(--blue)}.card.offline{border-top-color:var(--red)}.card.connecting{border-top-color:var(--sun)}
+.top{display:flex;align-items:center;gap:10px}
+.name{font-weight:700;font-size:17px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg)}
+.badge{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:3px 8px;border-radius:3px;background:var(--line);color:var(--fg)}
+.online .st{background:var(--blue);color:#fff}.offline .st{background:var(--red);color:#fff}.connecting .st{background:var(--sun);color:#222}
+.meta{color:var(--mut);font-size:12.5px;margin:6px 0 4px}
+.ep{border-top:1px solid var(--line);padding-top:10px;margin-top:10px}
+.ept{font-size:11.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--lake);font-weight:700;margin-bottom:8px}
+@media(prefers-color-scheme:dark){.ept{color:var(--sky)}}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:6px 0}
+button{font:inherit;font-size:14px;font-weight:600;border:1.5px solid var(--blue);background:transparent;color:var(--lake);border-radius:4px;padding:6px 14px;cursor:pointer;transition:background .15s,color .15s}
+@media(prefers-color-scheme:dark){button{color:var(--sky)}}
+button:hover{background:var(--blue);color:#fff}
+button.primary{background:var(--blue);color:#fff}
+button.primary:hover{background:var(--lake);border-color:var(--lake)}
+.lamp{display:inline-flex;align-items:center;gap:6px;font-weight:700;min-width:58px}
+.lamp i{width:12px;height:12px;border-radius:50%;background:var(--line);display:inline-block}
+.lamp.on i{background:var(--sun);box-shadow:0 0 8px var(--sun)}
+input[type=range]{flex:1;min-width:120px;accent-color:var(--blue)}
+.val{font-variant-numeric:tabular-nums}
+.sensors{font-size:14px}
+.press{animation:flash 1.2s}
+@keyframes flash{from{background:var(--blue);color:#fff}to{background:var(--line)}}
+#evlist{list-style:none;margin:0;padding:0;max-height:300px;overflow:auto;font-size:13.5px}
+#evlist li{padding:6px 0;border-bottom:1px solid var(--line)}
+#evlist .t{color:var(--mut);display:inline-block;min-width:78px;font-variant-numeric:tabular-nums}
+.empty{color:var(--mut)}
+footer{max-width:1140px;margin:0 auto;padding:0 20px 28px;color:var(--mut);font-size:12px}
+</style>
+</head>
+<body>
+<header><div class="bar">
+<div><div class="brand">Nordic Semiconductor</div><h1>nRF7120 Hub</h1><div class="chips" id="status"><span class="chip">Connecting…</span></div></div>
+</div></header>
+<div class="wrap">
+<h2>Devices</h2>
+<div class="grid" id="devices"><div class="empty">Loading devices…</div></div>
+<h2>Events</h2>
+<section class="card"><ol id="evlist"><li class="empty">No events yet</li></ol></section>
+</div>
+<footer>Thread Border Router and Matter controller on the nRF7120 · REST API under /api</footer>
+<script>
+const TYPES={0x100:"On/Off light",0x101:"Dimmable light",0x10c:"Color temperature light",0x10d:"Extended color light",0x10a:"On/Off plug-in unit",0x10b:"Dimmable plug-in unit",0x103:"On/Off light switch",0x104:"Dimmer switch",0x105:"Color dimmer switch",0xf:"Generic switch",0x302:"Temperature sensor",0x307:"Humidity sensor",0x305:"Pressure sensor",0x106:"Light sensor",0x107:"Occupancy sensor",0x15:"Contact sensor",0x11:"Power source",0x13:"Bridged node",0xe:"Aggregator",0x90:"Network infrastructure manager",0x91:"Thread border router"};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let lastEvent=0,presses={},names={},busy=false;
+async function get(u){const r=await fetch(u);return r.json()}
+async function post(u,b){const r=await fetch(u,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)});return r.json()}
+function cmd(node,ep,command,value){post("/api/command",{node,endpoint:ep,command,value:value||0}).then(()=>setTimeout(refresh,400))}
+function forget(node){post("/api/node",{node,action:"remove"}).then(refresh)}
+function epHtml(d,e){
+ let h=`<div class="ep"><div class="ept">Endpoint ${e.id}${TYPES[e.deviceType]?" · "+TYPES[e.deviceType]:e.deviceType?" · type 0x"+e.deviceType.toString(16):""}</div>`;
+ if(e.onOff!==undefined)h+=`<div class="row"><span class="lamp ${e.onOff?"on":""}"><i></i>${e.onOff?"On":"Off"}</span><button class="primary" onclick="cmd(${d.node},${e.id},'toggle')">Toggle</button>`+
+  `<button onclick="cmd(${d.node},${e.id},'on')">On</button><button onclick="cmd(${d.node},${e.id},'off')">Off</button></div>`;
+ if(e.level!==undefined)h+=`<div class="row">Level<input type="range" min="1" max="254" value="${e.level}" onchange="cmd(${d.node},${e.id},'level',+this.value)"><span class="val">${Math.round(e.level/2.54)}%</span></div>`;
+ const s=[];
+ if(e.temperature!==undefined)s.push(`${e.temperature} °C`);
+ if(e.humidity!==undefined)s.push(`${e.humidity} % RH`);
+ if(e.pressure!==undefined)s.push(`${e.pressure} kPa`);
+ if(e.illuminance!==undefined)s.push(`${e.illuminance?Math.round(Math.pow(10,(e.illuminance-1)/10000)):0} lx`);
+ if(e.occupied!==undefined)s.push(e.occupied?"Occupied":"No occupancy");
+ if(e.state!==undefined)s.push(e.state?"Closed":"Open");
+ if(e.battery!==undefined)s.push(`Battery ${e.battery} %`);
+ if(s.length)h+=`<div class="row val sensors">${s.join(" · ")}</div>`;
+ if(e.switchPosition!==undefined){const k=d.node+"/"+e.id,flash=presses[k]!==undefined&&presses[k]!==e.lastPress;presses[k]=e.lastPress;
+  h+=`<div class="row"><span class="badge ${flash?"press":""}">Button · position ${e.switchPosition}${e.switchPositions?" of "+(e.switchPositions-1):""}</span></div>`}
+ return h+"</div>"}
+function devHtml(d){
+ const name=d.label||d.product||("Node "+d.node);names[d.node]=name;
+ return `<section class="card ${d.status}"><div class="top"><span class="name">${esc(name)}</span><span class="badge st">${d.status}</span></div>`+
+ `<div class="meta">Node ${d.node} (0x${d.node.toString(16)}) · ${esc(d.vendor||"vendor 0x"+d.vendorId.toString(16))}${d.product&&d.label?" · "+esc(d.product):""}<br>`+
+ `Firmware ${esc(d.softwareVersion||"?")}${d.lastReportAgo>=0?" · last report "+d.lastReportAgo+" s ago":""}</div>`+
+ d.endpoints.map(e=>epHtml(d,e)).join("")+
+ (d.status!=="online"?`<div class="row"><button onclick="forget(${d.node})">Forget</button></div>`:"")+"</section>"}
+function up(s){const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return d?`${d} d ${h} h`:h?`${h} h ${m} min`:`${m} min`}
+async function refresh(){
+ if(busy)return;busy=true;
+ try{
+  /* One request at a time: the hub has few HTTP client slots. */
+  const st=await get("/api/status"),devs=await get("/api/devices"),ev=await get("/api/events?since="+lastEvent);
+  const chips=[`${st.online}/${st.devices} devices online`,`Thread ${st.thread.role}`,`${st.thread.network} · ch ${st.thread.channel}`,`Node ${st.nodeId} · fabric ${st.compressedFabricId}`,`Up ${up(st.uptime)}`];
+  document.getElementById("status").innerHTML=chips.map(c=>`<span class="chip">${esc(c)}</span>`).join("");
+  const box=document.getElementById("devices"),active=document.activeElement;
+  if(!(active&&active.type==="range"&&box.contains(active)))
+   box.innerHTML=devs.length?devs.map(devHtml).join(""):'<div class="empty">No devices found on the hub\'s fabric yet. Devices appear when the fabric administrator (nRF Matter app) has given the hub access.</div>';
+  if(ev.events.length){const ol=document.getElementById("evlist");if(lastEvent===0)ol.innerHTML="";
+   for(const e of ev.events){const li=document.createElement("li");const t=new Date(Date.now()-e.ago*1000).toLocaleTimeString();
+    li.innerHTML=`<span class="t">${t}</span> <b>${esc(names[e.node]||"Node "+e.node)}</b>${e.endpoint?" · ep "+e.endpoint:""}: ${esc(e.text)}`;ol.prepend(li)}}
+  lastEvent=ev.last;
+ }catch(e){document.getElementById("status").innerHTML=`<span class="chip">Hub not reachable: ${esc(e)}</span>`}
+ busy=false}
+refresh();setInterval(refresh,2000);
+</script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+diff --git a/subsys/binding/binding_handler.cpp b/subsys/binding/binding_handler.cpp
+index f812e13..71b0de9 100644
+--- a/subsys/binding/binding_handler.cpp
++++ b/subsys/binding/binding_handler.cpp
+@@ -50,14 +50,16 @@ void BindingHandler::OnInvokeCommandFailure(BindingData *bindingData, CHIP_ERROR
+ 
+ 	if (Error == CHIP_ERROR_TIMEOUT && !bindingData->CaseSessionRecovered) {
+ 		LOG_INF("Response timeout for invoked command, trying to recover CASE session.");
+-		CHIP_ERROR err = DeviceLayer::PlatformMgr().ScheduleWork(DeviceWorkerHandler,
+-									 reinterpret_cast<intptr_t>(bindingData));
+-		VerifyOrReturn(err == CHIP_NO_ERROR, LOG_ERR("ScheduleWork failed: %" CHIP_ERROR_FORMAT, err.Format()));
+ 
+ 		/* Set flag to not try recover session multiple times. */
+ 		bindingData->CaseSessionRecovered = true;
+ 
+-		/* Establish new CASE session and retrasmit command that was not applied. */
++		/* Establish new CASE session and retransmit command that was not applied. Notify only
++		 * once: the binding manager releases (deletes) bindingData when the notification is
++		 * done. Also scheduling DeviceWorkerHandler with the same bindingData (as before) used
++		 * and freed it a second time, corrupting the heap (k_panic in sys_heap_free while a
++		 * dimmer sends MoveToLevel every 300 ms).
++		 */
+ 		error = Binding::Manager::GetInstance().NotifyBoundClusterChanged(
+ 			bindingData->EndpointId, bindingData->ClusterId, static_cast<void *>(bindingData));
+ 

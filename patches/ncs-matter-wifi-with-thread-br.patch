@@ -1,0 +1,31 @@
+diff --git a/subsys/app/matter_init.cpp b/subsys/app/matter_init.cpp
+index de4ad08..103497c 100644
+--- a/subsys/app/matter_init.cpp
++++ b/subsys/app/matter_init.cpp
+@@ -86,7 +86,7 @@ Clusters::NetworkCommissioning::Instance Nrf::Matter::InitData::sWiFiCommissioni
+ };
+ #endif
+ 
+-#ifdef CONFIG_OPENTHREAD
++#if defined(CONFIG_OPENTHREAD) && !defined(CONFIG_CHIP_WIFI)
+ app::Clusters::NetworkCommissioning::InstanceAndDriver<NetworkCommissioning::GenericThreadDriver>
+ 	sThreadNetworkDriver(0 /*endpointId*/);
+ #endif
+@@ -200,8 +200,17 @@ CHIP_ERROR InitNetworkingStack()
+ 	error = ConfigureThreadRole();
+ 	VerifyOrReturnLogError(error == CHIP_NO_ERROR, error);
+ 
++#ifdef CONFIG_CHIP_WIFI
++	/* Wi-Fi is the Matter interface (Network Commissioning on endpoint 0);
++	 * Thread runs alongside it, for example in a Thread Border Router. */
++	if (sLocalInitData.mNetworkingInstance) {
++		error = sLocalInitData.mNetworkingInstance->Init();
++		VerifyOrReturnLogError(error == CHIP_NO_ERROR, error);
++	}
++#else
+ 	error = sThreadNetworkDriver.Init();
+ 	VerifyOrReturnLogError(error == CHIP_NO_ERROR, error);
++#endif
+ 
+ 	return error;
+ }

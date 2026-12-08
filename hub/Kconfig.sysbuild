@@ -1,0 +1,23 @@
+#
+# Copyright (c) 2026 Nordic Semiconductor ASA
+#
+# SPDX-License-Identifier: LicenseRef-Nordic-5-Clause
+#
+
+source "${ZEPHYR_NRF_MODULE_DIR}/samples/wifi/Kconfig.sysbuild.nrf70"
+
+config MATTER_ADD_ON
+	default y
+
+# Test DAC and default test setup code (no factory data), no Matter OTA.
+config MATTER_ADD_ON_FACTORY_DATA_GENERATE
+	default n
+
+config MATTER_ADD_ON_OTA
+	default n
+
+choice BOOTLOADER
+	default BOOTLOADER_NONE
+endchoice
+
+source "share/sysbuild/Kconfig"
